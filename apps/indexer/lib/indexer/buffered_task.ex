@@ -698,7 +698,7 @@ defmodule Indexer.BufferedTask do
   # This message is scheduled by the flush_interval to ensure regular processing of
   # accumulated data, pushing it to the queue and triggering batch processing.
   def handle_info(:flush, state) do
-    state
+    %{state | flush_timer: nil}
     |> flush()
     |> noreply_maybe_hibernate()
   end
@@ -1270,25 +1270,22 @@ defmodule Indexer.BufferedTask do
 
   # Schedules the next buffer flush based on the flush_interval.
   #
-  # If the flush_interval is set to `:infinity`, no flush is scheduled and the
-  # state is returned unchanged. Otherwise, a timer is set to send a `:flush`
-  # message after the specified interval.
+  # Keep any pending flush when a new initial stream starts. Each flush message
+  # clears its timer reference before scheduling the next one.
   #
   # ## Parameters
   # - `state`: The current state of the BufferedTask. Must include `:flush_interval`.
   #
   # ## Returns
   # - The updated state with the new flush_timer if a flush was scheduled,
-  #   or the unchanged state if flush_interval is :infinity.
+  #   or the unchanged state if a timer is already pending or flushing is disabled.
   @spec schedule_next_buffer_flush(%__MODULE__{flush_interval: timeout() | :infinity}) :: t()
-  defp schedule_next_buffer_flush(%__MODULE__{} = state) do
-    if state.flush_interval == :infinity do
-      state
-    else
-      timer = Process.send_after(self(), :flush, state.flush_interval)
-      %__MODULE__{state | flush_timer: timer}
-    end
+  defp schedule_next_buffer_flush(%__MODULE__{flush_timer: nil, flush_interval: interval} = state)
+       when interval != :infinity do
+    %{state | flush_timer: Process.send_after(self(), :flush, interval)}
   end
+
+  defp schedule_next_buffer_flush(state), do: state
 
   # Registers the current process as shrinkable with the memory monitor if one is provided.
   #

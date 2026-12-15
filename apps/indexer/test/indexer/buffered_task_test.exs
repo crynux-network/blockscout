@@ -99,6 +99,24 @@ defmodule Indexer.BufferedTaskTest do
     refute_receive _
   end
 
+  test "an empty rescan preserves an already scheduled flush" do
+    start_supervised!({Task.Supervisor, name: BufferedTaskSup})
+    timer = Process.send_after(self(), :flush, 5_000)
+
+    state = %BufferedTask{
+      callback_module: EmptyTask,
+      callback_module_state: nil,
+      flush_interval: 5_000,
+      flush_timer: timer,
+      init_task: :delay,
+      task_supervisor: BufferedTaskSup,
+      max_batch_size: 1,
+      max_concurrency: 1
+    }
+
+    assert {:noreply, %BufferedTask{flush_timer: ^timer}} = BufferedTask.handle_info(:initial_stream, state)
+  end
+
   @tag :capture_log
   test "crashed runs are retried" do
     RetryableTask
